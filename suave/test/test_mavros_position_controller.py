@@ -20,6 +20,7 @@ import time
 from geometry_msgs.msg import Point
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import TwistStamped
 
 import pytest
 
@@ -121,6 +122,30 @@ def test_destroy_is_idempotent(controller):
 
     assert position_controller._local_position_subscription is None
     assert position_controller._setpoint_publisher is None
+    assert position_controller._velocity_publisher is None
+
+
+def test_velocity_setpoint_uses_local_map_frame(controller, monkeypatch):
+    """Verify velocity targets are stamped and published in the local frame."""
+    node, position_controller = controller
+    published = []
+    monkeypatch.setattr(
+        position_controller._velocity_publisher,
+        'publish',
+        published.append,
+    )
+
+    position_controller.publish_velocity(0.4, -0.2, 0.1)
+
+    assert len(published) == 1
+    assert isinstance(published[0], TwistStamped)
+    assert published[0].header.frame_id == 'map'
+    assert (
+        published[0].header.stamp.sec > 0 or
+        published[0].header.stamp.nanosec > 0)
+    assert published[0].twist.linear.x == pytest.approx(0.4)
+    assert published[0].twist.linear.y == pytest.approx(-0.2)
+    assert published[0].twist.linear.z == pytest.approx(0.1)
 
 
 def test_subscription_and_publication_use_owner_executor(rclpy_context):

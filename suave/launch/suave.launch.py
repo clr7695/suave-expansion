@@ -152,7 +152,9 @@ def generate_launch_description():
     follow_pipeline_node = Node(
         package='suave',
         executable='follow_pipeline',
-        parameters=[{'use_action_server': use_action_server}],
+        parameters=[mission_config, {
+            'use_action_server': use_action_server,
+        }],
         output=print_output,
     )
 

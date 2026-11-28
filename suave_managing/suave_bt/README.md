@@ -5,6 +5,32 @@ system modes from diagnostics and coordinates pipeline search, inspection,
 thruster recovery, and battery recharge. The standard and extended trees are
 defined in `bts/suave.xml` and `bts/suave_extended.xml`.
 
+The extended tree samples ocean-current diagnostics before pipeline
+inspection. When current strength is positive, it chooses the pipeline endpoint
+whose direction is more aligned with the flow for the first traversal. The
+route stays on the detected pipeline centerline. `current_direction` is a
+flow-toward compass bearing in degrees (0° north, clockwise); the simulation
+maps north to world +Y and east to world +X. This behavior is exclusive to the
+extended behavior tree.
+
+The extended tree also enables per-waypoint velocity adaptation in the
+pipeline follower. It consumes current diagnostics continuously, slows ground
+progress against a head current, uses favorable flow as forward progress, and
+corrects cross-track error. Speed setpoints are bounded and tapered near each
+waypoint.
+
+The simulation monitor generates normalized `current_strength` values between
+`current_strength_min` and `current_strength_max`. It maps that range linearly
+to `0` through `current_speed_max_mps` and publishes the converted
+`current_speed_mps` in `/diagnostics`. The default maximum is `0.3 m/s` in the
+mission configs, a modeled test scenario rather than a sensor calibration.
+The follower consumes only the physical-speed diagnostic, accepts values up
+to `current_speed_limit_mps` (default `1.0 m/s`), and falls back to position
+setpoints when measurements are missing, stale, or out of range. This monitor
+publishes current measurements; it does not apply current forces to Gazebo.
+For a real sensor, publish `current_speed_mps` directly in meters per second
+and preserve the flow-toward compass convention.
+
 ## Running
 
 Run the standard tree with the legacy lifecycle behavior:

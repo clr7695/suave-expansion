@@ -27,6 +27,8 @@
     current_strength_period: 150 # Current strength has a 150 second sinusoidal period
     current_strength_min: 0.0 # Minimum simulated current
     current_strength_max: 1.0 # Maximum simulated current
+    # Maps the strength range above to a modeled flow speed of 0..0.3 m/s.
+    current_speed_max_mps: 0.3
     current_strength_sec_shift: 0.0
     current_direction_period: 150 # Current direction has a 150 second sinusoidal period
     current_direction_min: 0.0 # Minimum current direction is 0 degrees

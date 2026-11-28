@@ -47,6 +47,10 @@
 
                 <ReactiveSequence>
                   <battery_level threshold="0.25"/>
+                  <Fallback>
+                    <current_aware_path/>
+                    <use_default_pipeline_path/>
+                  </Fallback>
                   <change_mode node_name="f_follow_pipeline"
                                mode_name="fd_follow_pipeline"/>
                   <inspect_pipeline/>
@@ -86,6 +90,10 @@
                editable="true">
       <input_port name="threshold"/>
     </Condition>
+    <Action ID="current_aware_path"
+            editable="true"/>
+    <Action ID="use_default_pipeline_path"
+            editable="true"/>
     <Action ID="change_alt"
             editable="true">
       <input_port name="phase"/>

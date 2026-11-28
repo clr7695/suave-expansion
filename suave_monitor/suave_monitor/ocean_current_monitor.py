@@ -28,7 +28,7 @@ from rclpy.node import Node
 
 
 class OceanCurrentMonitor(Node):
-    """Generate sinusoidal strength and direction diagnostics."""
+    """Generate simulated current strength, speed, and direction diagnostics."""
 
     def __init__(self):
         """Initialize ocean-current parameters, diagnostics, and state."""
@@ -38,11 +38,23 @@ class OceanCurrentMonitor(Node):
         self.declare_parameter('current_strength_period', 150)
         self.declare_parameter('current_strength_min', 0.0)
         self.declare_parameter('current_strength_max', 1.0)
+        self.declare_parameter('current_speed_max_mps', 0.3)
         self.declare_parameter('current_strength_sec_shift', 0.0)
         self.declare_parameter('current_direction_period', 150)
         self.declare_parameter('current_direction_min', 0.0)
         self.declare_parameter('current_direction_max', 360.0)
         self.declare_parameter('current_direction_sec_shift', 0.0)
+
+        strength_min = self.get_parameter('current_strength_min').value
+        strength_max = self.get_parameter('current_strength_max').value
+        speed_max = self.get_parameter('current_speed_max_mps').value
+        if not math.isfinite(strength_min) or not math.isfinite(strength_max):
+            raise ValueError('Current-strength bounds must be finite')
+        if strength_max <= strength_min:
+            raise ValueError(
+                'current_strength_max must be greater than current_strength_min')
+        if not math.isfinite(speed_max) or speed_max < 0.0:
+            raise ValueError('current_speed_max_mps must be finite and nonnegative')
 
         self.qa_publishing_period = self.get_parameter(
             'qa_publishing_period').value
@@ -77,13 +89,26 @@ class OceanCurrentMonitor(Node):
         value = amplitude * math.cos((2 * math.pi / period) * (elapsed + sec_shift)) + offset
         return value
 
+    def convert_strength_to_speed_mps(self, strength):
+        """Map normalized simulated strength to the configured speed range."""
+        minimum = self.get_parameter('current_strength_min').value
+        maximum = self.get_parameter('current_strength_max').value
+        speed_max = self.get_parameter('current_speed_max_mps').value
+        normalized_strength = (strength - minimum) / (maximum - minimum)
+        normalized_strength = max(0.0, min(normalized_strength, 1.0))
+        return normalized_strength * speed_max
+
     def qa_publisher_cb(self):
         """Calculate and publish the current ocean-current measurements."""
         current_time = self.get_clock().now().to_msg().sec
         strength = self.calculate_sinusoidal_value('current_strength', current_time)
+        speed_mps = self.convert_strength_to_speed_mps(strength)
         direction = self.calculate_sinusoidal_value('current_direction', current_time) % 360.0
 
-        self.get_logger().info('Ocean current: strength={:.3f}, direction={:.1f} degrees'.format(strength, direction))
+        self.get_logger().info(
+            'Ocean current: strength={:.3f}, speed={:.3f} m/s, '
+            'direction={:.1f} degrees'.format(
+                strength, speed_mps, direction))
 
         strength_value = KeyValue()
         strength_value.key = 'current_strength'
@@ -92,6 +117,14 @@ class OceanCurrentMonitor(Node):
         strength_alias = KeyValue()
         strength_alias.key = 'ocean_current_strength'
         strength_alias.value = str(strength)
+
+        speed_value = KeyValue()
+        speed_value.key = 'current_speed_mps'
+        speed_value.value = str(speed_mps)
+
+        speed_alias = KeyValue()
+        speed_alias.key = 'ocean_current_speed_mps'
+        speed_alias.value = str(speed_mps)
 
         direction_value = KeyValue()
         direction_value.key = 'current_direction'
@@ -107,6 +140,8 @@ class OceanCurrentMonitor(Node):
         status_msg.message = 'QA status'
         status_msg.values.append(strength_value)
         status_msg.values.append(strength_alias)
+        status_msg.values.append(speed_value)
+        status_msg.values.append(speed_alias)
         status_msg.values.append(direction_value)
         status_msg.values.append(direction_alias)
 

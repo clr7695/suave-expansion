@@ -15,11 +15,15 @@
 """Tests for the follow pipeline lifecycle node action server."""
 
 import threading
+import time
 from unittest.mock import Mock
 
 from action_test_utils import send_goal_and_wait
 from action_test_utils import spin_nodes_in_executors
 
+from diagnostic_msgs.msg import DiagnosticArray
+from diagnostic_msgs.msg import DiagnosticStatus
+from diagnostic_msgs.msg import KeyValue
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import PoseStamped
 
@@ -194,14 +198,51 @@ def test_load_pipe_path_once_stores_service_path(monkeypatch, follow_node):
     """Verify the first path load stores a mutable pose list."""
     response = GetPath.Response()
     response.path.poses = [_pose(1.0, 2.0), _pose(3.0, 4.0)]
+
+    follow_node.set_parameters([
+        rclpy.parameter.Parameter('current_aware_path', value=True),
+        rclpy.parameter.Parameter('current_speed_mps', value=0.75),
+        rclpy.parameter.Parameter('current_direction', value=135.0),
+    ])
+    requests = []
+
+    def get_path(node, client, request):
+        requests.append(request)
+        return response
+
     monkeypatch.setattr(
         follow_pipeline_lc,
         'call_service_with_timeout',
-        lambda node, client, request: response)
+        get_path)
 
     assert follow_node._load_pipe_path_once() is True
     assert len(follow_node.pipe_path) == 2
     assert follow_node.first_inspection is False
+    assert len(requests) == 1
+    assert requests[0].use_current_aware_path is True
+    assert requests[0].current_speed_mps == 0.75
+    assert requests[0].current_direction == 135.0
+
+
+def test_load_pipe_path_once_keeps_current_adaptation_disabled_by_default(
+        monkeypatch, follow_node):
+    """Keep the original path request for non-extended manager runs."""
+    response = GetPath.Response()
+    requests = []
+
+    def get_path(node, client, request):
+        requests.append(request)
+        return response
+
+    monkeypatch.setattr(
+        follow_pipeline_lc,
+        'call_service_with_timeout',
+        get_path)
+
+    assert follow_node._load_pipe_path_once() is True
+    assert requests[0].use_current_aware_path is False
+    assert requests[0].current_speed_mps == 0.0
+    assert requests[0].current_direction == 0.0
 
 
 def test_load_pipe_path_once_reuses_cached_path(monkeypatch, follow_node):
@@ -234,6 +275,117 @@ def test_load_pipe_path_once_reports_service_failure(
 
     assert follow_node._load_pipe_path_once() is False
     assert follow_node.first_inspection is True
+
+
+def test_current_diagnostics_use_physical_speed_and_normalize_bearing(
+        follow_node):
+    """Read physical speed directly and normalize the flow bearing."""
+    message = DiagnosticArray()
+    message.status.append(DiagnosticStatus(
+        message='QA status',
+        values=[
+            KeyValue(key='ocean_current_speed_mps', value='0.25'),
+            KeyValue(key='ocean_current_direction', value='-90'),
+        ],
+    ))
+
+    follow_node._current_diagnostics_cb(message)
+
+    speed, direction = follow_node._fresh_current_measurement()
+    assert speed == pytest.approx(0.25)
+    assert direction == pytest.approx(270.0)
+
+
+def test_current_diagnostics_do_not_treat_unitless_strength_as_speed(
+        follow_node):
+    """Ignore old unitless-only diagnostics instead of inventing units."""
+    message = DiagnosticArray()
+    message.status.append(DiagnosticStatus(
+        message='QA status',
+        values=[
+            KeyValue(key='ocean_current_strength', value='1.0'),
+            KeyValue(key='ocean_current_direction', value='90'),
+        ],
+    ))
+
+    follow_node._current_diagnostics_cb(message)
+
+    assert follow_node._current_measurement is None
+
+
+def test_current_diagnostics_reject_speed_above_configured_limit(follow_node):
+    """Reject physical speed values outside the follower's safe range."""
+    message = DiagnosticArray()
+    message.status.append(DiagnosticStatus(
+        message='QA status',
+        values=[
+            KeyValue(key='current_speed_mps', value='1.5'),
+            KeyValue(key='current_direction', value='90'),
+        ],
+    ))
+
+    follow_node._current_diagnostics_cb(message)
+
+    assert follow_node._current_measurement is None
+
+
+def test_current_aware_waypoint_publishes_bounded_velocity_and_stops(
+        monkeypatch, follow_node):
+    """Update velocity toward a waypoint and stop once it is reached."""
+    follow_node._current_measurement = (0.5, 90.0, time.monotonic())
+    follow_node._controller._local_pose_callback(_setpoint(0.0, 0.0))
+    published = []
+
+    def publish_velocity(vx, vy, vz=0.0):
+        published.append((vx, vy, vz))
+        if vx > 0.0:
+            follow_node._controller._local_pose_callback(
+                _setpoint(2.0, 0.0))
+
+    monkeypatch.setattr(
+        follow_node._controller, 'publish_velocity', publish_velocity)
+    waypoint = _pose(2.0, 0.0)
+    setpoint = follow_node._make_pipeline_setpoint(waypoint)
+
+    returned_setpoint, stop_reason = \
+        follow_node._follow_current_aware_waypoint(
+            waypoint,
+            _pose(0.0, 0.0).position,
+            setpoint,
+            _Rate(),
+            lambda: None,
+        )
+
+    assert returned_setpoint is setpoint
+    assert stop_reason is None
+    assert published[0][0] > 0.0
+    assert published[-1] == (0.0, 0.0, 0.0)
+
+
+def test_current_aware_waypoint_stops_on_stale_current(
+        monkeypatch, follow_node):
+    """Return control to the position follower when current data expires."""
+    follow_node._current_measurement = (0.5, 90.0, time.monotonic() - 10.0)
+    follow_node._controller._local_pose_callback(_setpoint(0.0, 0.0))
+    published = []
+    monkeypatch.setattr(
+        follow_node._controller,
+        'publish_velocity',
+        lambda vx, vy, vz=0.0: published.append((vx, vy, vz)))
+    waypoint = _pose(2.0, 0.0)
+
+    returned_setpoint, stop_reason = \
+        follow_node._follow_current_aware_waypoint(
+            waypoint,
+            _pose(0.0, 0.0).position,
+            follow_node._make_pipeline_setpoint(waypoint),
+            _Rate(),
+            lambda: None,
+        )
+
+    assert returned_setpoint is None
+    assert stop_reason is None
+    assert published == [(0.0, 0.0, 0.0)]
 
 
 def test_wait_for_setpoint_propagates_stop_reason(

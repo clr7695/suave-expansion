@@ -56,6 +56,15 @@ def current_values(publisher):
     return values['current_strength'], values['current_direction']
 
 
+def current_speed(publisher):
+    """Return the published physical current speed."""
+    values = {
+        value.key: float(value.value)
+        for value in publisher.publish.call_args.args[0].status[0].values
+    }
+    return values['current_speed_mps']
+
+
 def set_time(clock, seconds):
     clock.now.return_value.to_msg.return_value = Time(sec=seconds)
 
@@ -66,6 +75,7 @@ def test_publishes_strength_and_direction_on_construction(monitor):
     strength, direction = current_values(publisher)
     assert strength == pytest.approx(1.0)
     assert direction == pytest.approx(0.0)
+    assert current_speed(publisher) == pytest.approx(0.3)
     assert not node.qa_publisher_timer.is_canceled()
 
 
@@ -77,7 +87,8 @@ def test_publishes_current_state_to_terminal(monitor, monkeypatch):
     node.qa_publisher_cb()
 
     logger.info.assert_called_once_with(
-        'Ocean current: strength=1.000, direction=0.0 degrees')
+        'Ocean current: strength=1.000, speed=0.300 m/s, '
+        'direction=0.0 degrees')
 
 
 def test_current_schedule_starts_at_guided(monitor):
@@ -86,6 +97,7 @@ def test_current_schedule_starts_at_guided(monitor):
         Parameter('current_strength_period', value=100),
         Parameter('current_strength_min', value=0.0),
         Parameter('current_strength_max', value=2.0),
+        Parameter('current_speed_max_mps', value=0.8),
         Parameter('current_direction_period', value=120),
         Parameter('current_direction_min', value=0.0),
         Parameter('current_direction_max', value=180.0),
@@ -94,6 +106,7 @@ def test_current_schedule_starts_at_guided(monitor):
     node.status_cb(State(mode='GUIDED'))
     node.qa_publisher_cb()
     assert current_values(publisher) == pytest.approx((2.0, 180.0))
+    assert current_speed(publisher) == pytest.approx(0.8)
 
     set_time(clock, 125)
     node.qa_publisher_cb()
@@ -103,3 +116,13 @@ def test_current_schedule_starts_at_guided(monitor):
         2 * math.pi * 25 / 120)
     assert strength == pytest.approx(expected_strength + 1)
     assert direction == pytest.approx(expected_direction)
+    assert current_speed(publisher) == pytest.approx(0.4)
+
+
+def test_current_speed_mapping_clamps_strength_to_configured_range(monitor):
+    """Map strength endpoints to zero and the configured maximum speed."""
+    node, _, _ = monitor
+
+    assert node.convert_strength_to_speed_mps(-1.0) == pytest.approx(0.0)
+    assert node.convert_strength_to_speed_mps(0.5) == pytest.approx(0.15)
+    assert node.convert_strength_to_speed_mps(2.0) == pytest.approx(0.3)

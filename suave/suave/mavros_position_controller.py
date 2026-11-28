@@ -18,6 +18,7 @@ from typing import Optional
 
 from geometry_msgs.msg import Pose
 from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import TwistStamped
 
 from rclpy.callback_groups import CallbackGroup
 from rclpy.node import Node
@@ -50,6 +51,11 @@ class MavrosPositionController:
         self._setpoint_publisher = node.create_publisher(
             PoseStamped,
             '/mavros/setpoint_position/local',
+            10,
+        )
+        self._velocity_publisher = node.create_publisher(
+            TwistStamped,
+            '/mavros/setpoint_velocity/cmd_vel',
             10,
         )
 
@@ -93,6 +99,17 @@ class MavrosPositionController:
         self._setpoint_publisher.publish(setpoint)
         return setpoint
 
+    def publish_velocity(
+            self, vx: float, vy: float, vz: float = 0.0) -> None:
+        """Publish a local-frame MAVROS velocity setpoint."""
+        message = TwistStamped()
+        message.header.stamp = self._node.get_clock().now().to_msg()
+        message.header.frame_id = 'map'
+        message.twist.linear.x = vx
+        message.twist.linear.y = vy
+        message.twist.linear.z = vz
+        self._velocity_publisher.publish(message)
+
     def is_setpoint_reached(
             self, setpoint: PoseStamped, tolerance: float) -> bool:
         """Return whether the current pose is within XYZ tolerance."""
@@ -130,3 +147,6 @@ class MavrosPositionController:
         if self._setpoint_publisher is not None:
             self._node.destroy_publisher(self._setpoint_publisher)
             self._setpoint_publisher = None
+        if self._velocity_publisher is not None:
+            self._node.destroy_publisher(self._velocity_publisher)
+            self._velocity_publisher = None
