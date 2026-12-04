@@ -128,6 +128,11 @@ perturbations. It defaults to `100` so benchmark runs are reproducible. Set a
 different integer in `config/runner/runner_config.yml` or through `--ros-args -p
 random_seed:=<value>` to generate a different sequence.
 
+The runner starts ArduPilot SITL without MAVProxy and configures its simulation
+launch to connect MAVROS directly over `tcp://127.0.0.1:5760`. This avoids
+container-host UDP forwarding and is intended for the runner's same-container
+SITL/MAVROS setup. Override `ardupilot_executable` and `suave_simulation` when
+using a different network layout.
 
 ## Metacontrol
 

@@ -86,6 +86,7 @@ class PipelineFollowerLC(Node):
         self._controller = None
         self._current_diagnostics_sub = None
         self._current_measurement = None
+        self._inspection_origin = None
         self._warned_speed_config = False
         self._warned_stale_current = False
         self.get_path_timer = None
@@ -107,6 +108,7 @@ class PipelineFollowerLC(Node):
         self.declare_parameter('pipeline_max_cross_track_speed', 0.3)
         self.declare_parameter('pipeline_max_deceleration', 0.2)
         self.declare_parameter('pipeline_velocity_update_rate', 2.0)
+        self.declare_parameter('pipeline_current_control_timeout', 12.0)
         self.declare_parameter('altitude_velocity_gain', 0.5)
         self.declare_parameter('max_vertical_speed', 0.2)
         self.declare_parameter('system_mode_marker', '__DEFAULT__')
@@ -262,6 +264,9 @@ class PipelineFollowerLC(Node):
         if self._controller is None:
             return None, None
 
+        control_started = time.monotonic()
+        control_timeout = self.get_parameter(
+            'pipeline_current_control_timeout').value
         try:
             while True:
                 stop_reason = should_stop()
@@ -270,6 +275,14 @@ class PipelineFollowerLC(Node):
 
                 if self._controller.is_xy_setpoint_reached(setpoint, 0.5):
                     return setpoint, None
+
+                if (
+                        control_timeout > 0.0 and
+                        time.monotonic() - control_started >= control_timeout):
+                    self.get_logger().warning(
+                        'Current-aware waypoint control timed out; falling '
+                        'back to position setpoints')
+                    return None, None
 
                 current = self._fresh_current_measurement()
                 if current is None:
@@ -353,6 +366,11 @@ class PipelineFollowerLC(Node):
         self.pipe_path = list(response.path.poses)
         self.distance_inspected = 0.0
         self.last_point = None
+        self._inspection_origin = None
+        if self._controller is not None:
+            local_pose = self._controller.local_pose
+            if local_pose is not None:
+                self._inspection_origin = local_pose.pose.position
         self.first_inspection = False
         return True
 
@@ -426,6 +444,11 @@ class PipelineFollowerLC(Node):
         legacy_rate = self.create_rate(0.5)
         current_rate = None
 
+        if self._inspection_origin is None and self._controller is not None:
+            local_pose = self._controller.local_pose
+            if local_pose is not None:
+                self._inspection_origin = local_pose.pose.position
+
         try:
             while self.pipe_path:
                 stop_reason = should_stop()
@@ -475,9 +498,21 @@ class PipelineFollowerLC(Node):
                 self.pipe_path.pop(0)
                 previous_point = self.last_point
                 self.last_point = setpoint
-                if previous_point is not None and setpoint is not None:
+                progress_origin = previous_point
+                if progress_origin is None:
+                    progress_origin = (
+                        self._inspection_origin
+                        if self._inspection_origin is not None else None)
+                if progress_origin is not None and setpoint is not None:
+                    progress_point = PoseStamped()
+                    if isinstance(progress_origin, PoseStamped):
+                        progress_point = progress_origin
+                    else:
+                        progress_point.pose.position.x = progress_origin.x
+                        progress_point.pose.position.y = progress_origin.y
+                        progress_point.pose.position.z = progress_origin.z
                     self.distance_inspected += self.calc_distance(
-                        previous_point, setpoint)
+                        progress_point, setpoint)
                     self._publish_distance_progress(self.distance_inspected)
                     if on_progress is not None:
                         on_progress(self.distance_inspected, setpoint)
@@ -549,27 +584,19 @@ class PipelineFollowerLC(Node):
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         """Start pipeline following unless action server mode is on."""
         self.get_logger().info('on_activate() is called.')
-        # An earlier traversal must finish before its stop flags are cleared.
-        # This belongs on resume, not on the transition to recharging.
-        self._stop_following()
-        self.abort_follow = False
-        self._abort_event.clear()
-        if not self.get_path_service.wait_for_service(timeout_sec=1.0):
-            self.get_logger().info(
-                'pipeline/get_path service is not available')
+        legacy_mode = not use_action_server(self)
+        if legacy_mode and self.executor is None:
+            self.get_logger().error('Executor is None')
             return TransitionCallbackReturn.FAILURE
 
-        if not use_action_server(self):
-            if not self._load_pipe_path_once():
-                return TransitionCallbackReturn.FAILURE
-
-            if self.executor is None:
-                self.get_logger().info('Executor is None')
-                return TransitionCallbackReturn.FAILURE
-
-            self.follow_task = self.executor.create_task(self.follow_pipeline)
-
-        return super().on_activate(state)
+        result = super().on_activate(state)
+        if result != TransitionCallbackReturn.SUCCESS:
+            return result
+        if legacy_mode:
+            previous_task = getattr(self, 'follow_task', None)
+            self.follow_task = self.executor.create_task(
+                lambda: self._resume_legacy_follow(previous_task))
+        return result
 
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
         """Deactivate the node and stop pipeline following."""
@@ -638,6 +665,20 @@ class PipelineFollowerLC(Node):
             return None
 
         self._follow_pipeline_path(should_stop)
+
+    def _run_legacy_follow(self) -> None:
+        """Load the path and start following outside the lifecycle callback."""
+        if not self._load_pipe_path_once():
+            return
+        self.follow_pipeline()
+
+    def _resume_legacy_follow(self, previous_task) -> None:
+        """Wait for an interrupted traversal, then resume in executor context."""
+        while previous_task is not None and previous_task.executing():
+            time.sleep(0.01)
+        self.abort_follow = False
+        self._abort_event.clear()
+        self._run_legacy_follow()
 
     def calc_distance(
             self, pose1: PoseStamped, pose2: PoseStamped) -> float:

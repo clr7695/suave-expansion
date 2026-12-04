@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 #include "suave_bt/action_change_mode.hpp"
 
@@ -127,17 +129,19 @@ BT::NodeStatus ChangeMode::tick()
     return BT::NodeStatus::FAILURE;
   }
 
-  // system_modes acknowledges the mode change before the underlying lifecycle
-  // transition and parameter update are applied (and can drop them entirely).
-  // Only report success once the part node has actually reached the required
-  // lifecycle state and spiral_altitude; otherwise fail so the tree keeps
-  // re-driving the transition.
-  if (!part_in_expected_state(mode_name)) {
-    RCLCPP_INFO(
-      node_->get_logger(),
-      "%s: change_mode(%s) acknowledged but %s_node has not reached it yet",
-      node_name_.c_str(), mode_name.c_str(), node_name_.c_str());
-    return BT::NodeStatus::FAILURE;
+  // system_modes acknowledges before lifecycle transitions and mode-specific
+  // parameters are applied. Wait here so a transient state is not treated as
+  // a mode failure by a surrounding fallback.
+  const auto transition_deadline = std::chrono::steady_clock::now() + 2s;
+  while (!part_in_expected_state(mode_name)) {
+    if (std::chrono::steady_clock::now() >= transition_deadline) {
+      RCLCPP_WARN(
+        node_->get_logger(),
+        "%s: timed out waiting for %s_node to reach mode %s",
+        node_name_.c_str(), node_name_.c_str(), mode_name.c_str());
+      return BT::NodeStatus::FAILURE;
+    }
+    std::this_thread::sleep_for(50ms);
   }
 
   RCLCPP_INFO(

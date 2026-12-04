@@ -1,0 +1,2 @@
+mission name,datetime,"initial pos (x,y)",mission duration (s),pipeline found,time searching pipeline (s),distance inspected (m),mean reaction time (s)
+time_constrained_mission bt,29-Nov-2026-05-04-04,"(-16.99, 2.0)",300,True,62,22.044782638549805,0.6868771161

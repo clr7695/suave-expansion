@@ -91,6 +91,7 @@ void CurrentAwarePath::diagnostics_cb(
     std::lock_guard<std::mutex> lock(current_mutex_);
     current_speed_mps_ = speed_mps;
     current_direction_ = direction;
+    current_received_at_ = std::chrono::steady_clock::now();
   }
 }
 
@@ -109,6 +110,21 @@ BT::NodeStatus CurrentAwarePath::tick()
     std::lock_guard<std::mutex> lock(current_mutex_);
     speed_mps = current_speed_mps_;
     direction = current_direction_;
+    if (
+      current_received_at_ &&
+      std::chrono::steady_clock::now() - *current_received_at_ >
+      std::chrono::milliseconds(2500))
+    {
+      speed_mps.reset();
+      direction.reset();
+    }
+  }
+
+  bool adaptation_enabled = true;
+  node_->get_parameter("current_adaptation_enabled", adaptation_enabled);
+  if (!adaptation_enabled) {
+    speed_mps = 0.0;
+    direction = 0.0;
   }
 
   if (!speed_mps || !direction) {
@@ -133,16 +149,18 @@ BT::NodeStatus CurrentAwarePath::tick()
   std::vector<rcl_interfaces::msg::Parameter> parameters(4);
   parameters[0].name = "current_aware_path";
   parameters[0].value.type = rcl_interfaces::msg::ParameterType::PARAMETER_BOOL;
-  parameters[0].value.bool_value = *speed_mps > 0.0;
+  parameters[0].value.bool_value = adaptation_enabled && *speed_mps > 0.0;
   parameters[1].name = "current_speed_mps";
   parameters[1].value.type = rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE;
-  parameters[1].value.double_value = *speed_mps;
+  parameters[1].value.double_value =
+    adaptation_enabled ? *speed_mps : 0.0;
   parameters[2].name = "current_direction";
   parameters[2].value.type = rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE;
-  parameters[2].value.double_value = *direction;
+  parameters[2].value.double_value =
+    adaptation_enabled ? *direction : 0.0;
   parameters[3].name = "current_aware_speed";
   parameters[3].value.type = rcl_interfaces::msg::ParameterType::PARAMETER_BOOL;
-  parameters[3].value.bool_value = true;
+  parameters[3].value.bool_value = adaptation_enabled;
 
   auto request = std::make_shared<rcl_interfaces::srv::SetParameters::Request>();
   request->parameters = std::move(parameters);
@@ -174,6 +192,12 @@ BT::NodeStatus CurrentAwarePath::tick()
   }
 
   configured_ = true;
+  if (!adaptation_enabled) {
+    RCLCPP_INFO(
+      node_->get_logger(),
+      "Current adaptation disabled; using baseline pipeline path and setpoints");
+    return BT::NodeStatus::SUCCESS;
+  }
   RCLCPP_INFO(
     node_->get_logger(),
     "Configured pipeline traversal using current speed %.3f m/s and bearing %.1f degrees",

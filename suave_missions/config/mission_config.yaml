@@ -24,6 +24,10 @@
 /ocean_current_monitor_node:
   ros__parameters:
     qa_publishing_period: 1.0 # Ocean current measurements published every second
+    current_vector_publishing_period: 0.1 # Publish the physics input at 10 Hz
+    current_profile_mode: constant # Set to sinusoidal for a varying current
+    current_constant_speed_mps: 0.15
+    current_constant_direction_deg: 90.0 # Flow east, clockwise from north
     current_strength_period: 150 # Current strength has a 150 second sinusoidal period
     current_strength_min: 0.0 # Minimum simulated current
     current_strength_max: 1.0 # Maximum simulated current

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Publish time-varying simulated ocean-current measurements."""
+"""Publish simulated ocean-current diagnostics and Gazebo velocity input."""
 
 import math
 import sys
@@ -20,6 +20,7 @@ import sys
 from diagnostic_msgs.msg import DiagnosticArray
 from diagnostic_msgs.msg import DiagnosticStatus
 from diagnostic_msgs.msg import KeyValue
+from geometry_msgs.msg import Vector3
 from mavros_msgs.msg import State
 
 import rclpy
@@ -28,13 +29,17 @@ from rclpy.node import Node
 
 
 class OceanCurrentMonitor(Node):
-    """Generate simulated current strength, speed, and direction diagnostics."""
+    """Generate current profiles for diagnostics and Gazebo hydrodynamics."""
 
     def __init__(self):
         """Initialize ocean-current parameters, diagnostics, and state."""
         super().__init__('ocean_current_monitor')
 
         self.declare_parameter('qa_publishing_period', 1.0)
+        self.declare_parameter('current_vector_publishing_period', 0.1)
+        self.declare_parameter('current_profile_mode', 'sinusoidal')
+        self.declare_parameter('current_constant_speed_mps', 0.15)
+        self.declare_parameter('current_constant_direction_deg', 90.0)
         self.declare_parameter('current_strength_period', 150)
         self.declare_parameter('current_strength_min', 0.0)
         self.declare_parameter('current_strength_max', 1.0)
@@ -56,25 +61,68 @@ class OceanCurrentMonitor(Node):
         if not math.isfinite(speed_max) or speed_max < 0.0:
             raise ValueError('current_speed_max_mps must be finite and nonnegative')
 
+        for parameter_name in (
+                'qa_publishing_period',
+                'current_vector_publishing_period',
+                'current_strength_period',
+                'current_direction_period'):
+            period = self.get_parameter(parameter_name).value
+            if not math.isfinite(period) or period <= 0.0:
+                raise ValueError(
+                    '{} must be finite and positive'.format(parameter_name))
+
+        profile_mode = self.get_parameter('current_profile_mode').value
+        if profile_mode not in ('constant', 'sinusoidal'):
+            raise ValueError(
+                "current_profile_mode must be 'constant' or 'sinusoidal'")
+
+        constant_speed = self.get_parameter(
+            'current_constant_speed_mps').value
+        constant_direction = self.get_parameter(
+            'current_constant_direction_deg').value
+        if not math.isfinite(constant_speed) or constant_speed < 0.0:
+            raise ValueError(
+                'current_constant_speed_mps must be finite and nonnegative')
+        if constant_speed > speed_max:
+            raise ValueError(
+                'current_constant_speed_mps cannot exceed '
+                'current_speed_max_mps')
+        if not math.isfinite(constant_direction):
+            raise ValueError(
+                'current_constant_direction_deg must be finite')
+
         self.qa_publishing_period = self.get_parameter(
             'qa_publishing_period').value
 
         self.diagnostics_publisher = self.create_publisher(
             DiagnosticArray, '/diagnostics', 10)
+        self.current_vector_publisher = self.create_publisher(
+            Vector3, '/ocean_current', 10)
 
         self.mavros_state_sub = self.create_subscription(
             State, 'mavros/state', self.status_cb, 10)
 
         self.initial_time = None
+        self._latest_current_measurement = None
         self.qa_publisher_timer = self.create_timer(
             self.qa_publishing_period, self.qa_publisher_cb)
+        self.current_vector_timer = self.create_timer(
+            self.get_parameter(
+                'current_vector_publishing_period').value,
+            self.current_vector_publisher_cb)
+        self.current_vector_publisher_cb()
         self.qa_publisher_cb()
 
     def status_cb(self, msg):
         """Start advancing current measurements at the first guided-mode observation."""
         if msg.mode == 'GUIDED' and self.initial_time is None:
-            self.initial_time = self.get_clock().now().to_msg().sec
+            self.initial_time = self._current_time_seconds()
             self.destroy_subscription(self.mavros_state_sub)
+
+    def _current_time_seconds(self):
+        """Return the node clock time with sub-second precision."""
+        stamp = self.get_clock().now().to_msg()
+        return stamp.sec + stamp.nanosec / 1e9
 
     def calculate_sinusoidal_value(self, prefix, current_time):
         """Calculate a bounded sinusoidal parameter value."""
@@ -85,8 +133,11 @@ class OceanCurrentMonitor(Node):
 
         amplitude = abs(maximum - minimum) / 2
         offset = amplitude + minimum
-        elapsed = (current_time - self.initial_time if self.initial_time is not None else 0)
-        value = amplitude * math.cos((2 * math.pi / period) * (elapsed + sec_shift)) + offset
+        elapsed = (
+            current_time - self.initial_time
+            if self.initial_time is not None else 0.0)
+        value = amplitude * math.cos(
+            (2 * math.pi / period) * (elapsed + sec_shift)) + offset
         return value
 
     def convert_strength_to_speed_mps(self, strength):
@@ -98,12 +149,64 @@ class OceanCurrentMonitor(Node):
         normalized_strength = max(0.0, min(normalized_strength, 1.0))
         return normalized_strength * speed_max
 
+    def _current_measurement(self):
+        """Return current strength, speed, and flow-toward bearing."""
+        mode = self.get_parameter('current_profile_mode').value
+        if mode == 'constant':
+            speed_mps = self.get_parameter(
+                'current_constant_speed_mps').value
+            speed_max = self.get_parameter('current_speed_max_mps').value
+            if not math.isfinite(speed_mps) or speed_mps < 0.0:
+                raise ValueError(
+                    'current_constant_speed_mps must be finite and '
+                    'nonnegative')
+            if speed_mps > speed_max:
+                raise ValueError(
+                    'current_constant_speed_mps cannot exceed '
+                    'current_speed_max_mps')
+            if speed_max == 0.0:
+                strength = self.get_parameter(
+                    'current_strength_min').value
+            else:
+                minimum = self.get_parameter('current_strength_min').value
+                maximum = self.get_parameter('current_strength_max').value
+                strength = minimum + (
+                    speed_mps / speed_max) * (maximum - minimum)
+            direction = self.get_parameter(
+                'current_constant_direction_deg').value
+            if not math.isfinite(direction):
+                raise ValueError(
+                    'current_constant_direction_deg must be finite')
+            return strength, speed_mps, direction % 360.0
+
+        if mode != 'sinusoidal':
+            raise ValueError(
+                "current_profile_mode must be 'constant' or 'sinusoidal'")
+
+        current_time = self._current_time_seconds()
+        strength = self.calculate_sinusoidal_value(
+            'current_strength', current_time)
+        speed_mps = self.convert_strength_to_speed_mps(strength)
+        direction = self.calculate_sinusoidal_value(
+            'current_direction', current_time) % 360.0
+        return strength, speed_mps, direction
+
+    def current_vector_publisher_cb(self):
+        """Publish the current velocity vector in the Gazebo world frame."""
+        self._latest_current_measurement = self._current_measurement()
+        _, speed_mps, direction = self._latest_current_measurement
+        angle = math.radians(direction)
+        current = Vector3()
+        current.x = speed_mps * math.sin(angle)
+        current.y = speed_mps * math.cos(angle)
+        current.z = 0.0
+        self.current_vector_publisher.publish(current)
+
     def qa_publisher_cb(self):
         """Calculate and publish the current ocean-current measurements."""
-        current_time = self.get_clock().now().to_msg().sec
-        strength = self.calculate_sinusoidal_value('current_strength', current_time)
-        speed_mps = self.convert_strength_to_speed_mps(strength)
-        direction = self.calculate_sinusoidal_value('current_direction', current_time) % 360.0
+        if self._latest_current_measurement is None:
+            self._latest_current_measurement = self._current_measurement()
+        strength, speed_mps, direction = self._latest_current_measurement
 
         self.get_logger().info(
             'Ocean current: strength={:.3f}, speed={:.3f} m/s, '

@@ -15,6 +15,7 @@
 #ifndef SUAVE_BT__ACTION_CURRENT_AWARE_PATH_HPP_
 #define SUAVE_BT__ACTION_CURRENT_AWARE_PATH_HPP_
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -52,6 +53,7 @@ private:
   std::mutex current_mutex_;
   std::optional<double> current_speed_mps_;
   std::optional<double> current_direction_;
+  std::optional<std::chrono::steady_clock::time_point> current_received_at_;
   bool configured_{false};
   bool failed_{false};
   bool warned_missing_current_{false};

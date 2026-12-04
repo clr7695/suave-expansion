@@ -1,0 +1,9 @@
+/suave_runner_node:
+  ros__parameters:
+    result_path: /home/kasm-user/suave_ws/src/suave/711_Results/suave_results/ocean_current_compare_20261128/mode_transition_smoke_tcp
+    gui: false
+    experiment_logging: false
+    run_duration: 350
+    random_seed: 100
+    experiments:
+      - '{"experiment_launch": "ros2 launch suave_bringup mission.launch.py adaptation_manager:=bt bt_executable:=suave_bt_extended current_adaptation_enabled:=false", "num_runs": 1, "adaptation_manager": "bt_extended_baseline", "mission_name": "suave_extended"}'

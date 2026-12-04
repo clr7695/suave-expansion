@@ -82,12 +82,14 @@ class ExperimentRunnerNode(Node):
         # Ardupilot parameters
         self.declare_parameter(
             'ardupilot_executable',
-            'sim_vehicle.py -L RATBeach -v ArduSub --model=JSON')
+            'sim_vehicle.py -L RATBeach -v ArduSub --model=JSON '
+            '--no-mavproxy')
 
         # Simulation parameters
         self.declare_parameter(
             'suave_simulation',
-            'ros2 launch suave simulation.launch.py')
+            'ros2 launch suave simulation.launch.py '
+            'fcu_url:=tcp://127.0.0.1:5760')
         self.declare_parameter('initial_pos_x', -17.0)
         self.declare_parameter('initial_pos_y', 2.0)
         self.declare_parameter('initial_pos_z', -18.5)

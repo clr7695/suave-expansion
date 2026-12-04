@@ -61,6 +61,9 @@
                 </ReactiveSequence>
               </SequenceWithMemory>
               <Sequence>
+                <Inverter>
+                  <battery_level threshold="0.25"/>
+                </Inverter>
                 <change_mode node_name="f_generate_search_path"
                              mode_name="fd_unground"/>
                 <change_mode node_name="f_follow_pipeline"

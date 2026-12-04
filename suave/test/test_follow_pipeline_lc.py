@@ -31,6 +31,7 @@ import pytest
 
 import rclpy
 from rclpy.action import ActionClient
+from rclpy.lifecycle import TransitionCallbackReturn
 from rclpy.node import Node
 from rclpy.task import Task
 
@@ -143,12 +144,9 @@ def test_follow_pipeline_action_rejected_when_use_action_server_false(
     def _get_path_cb(request, response):
         return response
 
-    # Provide the service so on_activate can pass its wait_for_service check.
+    # Activate with action mode so no legacy traversal is started by activation.
     service = test_node.create_service(
         GetPath, 'pipeline/get_path', _get_path_cb)
-
-    # Activate with use_action_server=True so on_activate skips call_service,
-    # avoiding executor reentrancy.
     follow_node.set_parameters([
         rclpy.parameter.Parameter(
             'use_action_server', rclpy.Parameter.Type.BOOL, True)])
@@ -177,6 +175,42 @@ def test_follow_pipeline_use_action_server_default_is_false(follow_node):
     """Verify use_action_server defaults to False."""
     assert follow_node.get_parameter(
         'use_action_server').get_parameter_value().bool_value is False
+
+
+def test_legacy_activation_does_not_wait_for_path_service(
+        executor, follow_node, monkeypatch):
+    """Keep path-service waits out of the lifecycle activation callback."""
+    path_load_started = threading.Event()
+    release_path_load = threading.Event()
+    follow_finished = threading.Event()
+    activation_result = []
+
+    def load_path():
+        path_load_started.set()
+        release_path_load.wait(timeout=2.0)
+        return True
+
+    def finish_following():
+        follow_finished.set()
+
+    monkeypatch.setattr(
+        follow_node.get_path_service, 'wait_for_service',
+        lambda timeout_sec: True)
+    monkeypatch.setattr(follow_node, '_load_pipe_path_once', load_path)
+    monkeypatch.setattr(follow_node, 'follow_pipeline', finish_following)
+
+    activation_thread = threading.Thread(
+        target=lambda: activation_result.append(follow_node.trigger_activate()))
+    activation_thread.start()
+    try:
+        assert path_load_started.wait(timeout=2.0)
+        assert not activation_thread.is_alive()
+    finally:
+        release_path_load.set()
+        activation_thread.join(timeout=2.0)
+
+    assert activation_result == [TransitionCallbackReturn.SUCCESS]
+    assert follow_finished.wait(timeout=2.0)
 
 
 def test_follow_pipeline_can_cleanup_and_reconfigure(follow_node):
@@ -386,6 +420,41 @@ def test_current_aware_waypoint_stops_on_stale_current(
     assert returned_setpoint is None
     assert stop_reason is None
     assert published == [(0.0, 0.0, 0.0)]
+
+
+def test_current_aware_waypoint_times_out_to_position_fallback(
+        monkeypatch, follow_node):
+    """Return to position control if velocity control cannot reach a waypoint."""
+    follow_node._controller._local_pose_callback(_setpoint(0.0, 0.0))
+    follow_node.set_parameters([
+        rclpy.parameter.Parameter(
+            'pipeline_current_control_timeout', value=0.01),
+    ])
+    published = []
+    monkeypatch.setattr(
+        follow_node._controller,
+        'publish_velocity',
+        lambda vx, vy, vz=0.0: published.append((vx, vy, vz)))
+    times = iter([100.0, 100.02])
+    monkeypatch.setattr(
+        follow_pipeline_lc.time,
+        'monotonic',
+        lambda: next(times, 100.02),
+    )
+    follow_node._current_measurement = (0.5, 90.0, 100.0)
+
+    returned_setpoint, stop_reason = \
+        follow_node._follow_current_aware_waypoint(
+            _pose(2.0, 0.0),
+            _pose(0.0, 0.0).position,
+            follow_node._make_pipeline_setpoint(_pose(2.0, 0.0)),
+            _Rate(),
+            lambda: None,
+        )
+
+    assert returned_setpoint is None
+    assert stop_reason is None
+    assert published[-1] == (0.0, 0.0, 0.0)
 
 
 def test_wait_for_setpoint_propagates_stop_reason(
@@ -779,7 +848,7 @@ def test_deactivation_returns_without_waiting_for_running_traversal(
         assert worker.is_alive()
         if resume:
             activator.start()
-            assert not resumed.wait(timeout=0.05)
+            assert resumed.wait(timeout=0.5)
     finally:
         release.set()
         worker.join(timeout=2.0)
