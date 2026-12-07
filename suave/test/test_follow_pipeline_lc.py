@@ -422,38 +422,49 @@ def test_current_aware_waypoint_stops_on_stale_current(
     assert published == [(0.0, 0.0, 0.0)]
 
 
-def test_current_aware_waypoint_times_out_to_position_fallback(
+def test_current_aware_waypoint_continues_until_reached(
         monkeypatch, follow_node):
-    """Return to position control if velocity control cannot reach a waypoint."""
+    """Keep velocity control active beyond twelve seconds until reaching."""
     follow_node._controller._local_pose_callback(_setpoint(0.0, 0.0))
-    follow_node.set_parameters([
-        rclpy.parameter.Parameter(
-            'pipeline_current_control_timeout', value=0.01),
-    ])
     published = []
     monkeypatch.setattr(
         follow_node._controller,
         'publish_velocity',
         lambda vx, vy, vz=0.0: published.append((vx, vy, vz)))
-    times = iter([100.0, 100.02])
+    elapsed = [0.0]
     monkeypatch.setattr(
-        follow_pipeline_lc.time,
-        'monotonic',
-        lambda: next(times, 100.02),
-    )
-    follow_node._current_measurement = (0.5, 90.0, 100.0)
+        follow_pipeline_lc.time, 'monotonic', lambda: elapsed[0])
+    monkeypatch.setattr(
+        follow_node, '_fresh_current_measurement', lambda: (0.5, 90.0))
+    reached_checks = [0]
 
+    def setpoint_reached(_setpoint, _tolerance):
+        reached_checks[0] += 1
+        return reached_checks[0] >= 15
+
+    monkeypatch.setattr(
+        follow_node._controller, 'is_xy_setpoint_reached', setpoint_reached)
+
+    class _AdvancingRate:
+        def sleep(self):
+            elapsed[0] += 1.0
+
+    rate = _AdvancingRate()
+    waypoint = _pose(2.0, 0.0)
+    setpoint = follow_node._make_pipeline_setpoint(waypoint)
     returned_setpoint, stop_reason = \
         follow_node._follow_current_aware_waypoint(
-            _pose(2.0, 0.0),
+            waypoint,
             _pose(0.0, 0.0).position,
-            follow_node._make_pipeline_setpoint(_pose(2.0, 0.0)),
-            _Rate(),
+            setpoint,
+            rate,
             lambda: None,
         )
 
-    assert returned_setpoint is None
+    assert returned_setpoint is setpoint
     assert stop_reason is None
+    assert elapsed[0] > 12.0
+    assert reached_checks[0] == 15
     assert published[-1] == (0.0, 0.0, 0.0)
 
 

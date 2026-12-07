@@ -1,0 +1,2 @@
+run_idx,mission name,datetime,"initial pos (x,y)",mission duration (s),pipeline found,time searching pipeline (s),distance inspected (m),mean reaction time (s)
+0,time_constrained_mission bt,04-Dec-2026-20-36-37,"(-17.0, 2.0)",299,True,60,22.615943908691406,0.4798840986

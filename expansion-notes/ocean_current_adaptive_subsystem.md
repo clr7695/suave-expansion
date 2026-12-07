@@ -145,20 +145,21 @@
 
 ### 2026-11-29 follow-pipeline reliability fix
 
-- The follower now gives current-aware velocity control a bounded
+- At the time, the follower gave current-aware velocity control a bounded
   `pipeline_current_control_timeout` (default `12 s`) before falling back to
-  the existing position-setpoint path. This prevents one unreachable waypoint
-  from holding traversal indefinitely.
+  the existing position-setpoint path. This was intended to prevent one
+  unreachable waypoint from holding traversal indefinitely. The per-waypoint
+  timeout was later removed; see the change below.
 - Inspection progress now includes the initial local position-to-first-waypoint
   segment, in addition to distances between subsequent waypoints.
 - A live adaptive smoke completed successfully after rebuilding `suave`.
   It found the pipeline in `42 s` and reported
   `distance inspected = 7.635941 m`, compared with the prior adaptive
   campaign rows that both reported `0.0 m`.
-- The smoke log confirmed `Follow pipeline started` and repeated
+- The 2026-11-29 smoke log confirmed `Follow pipeline started` and repeated
   `Current-aware waypoint control timed out; falling back to position
-  setpoints` messages, demonstrating that the timeout fallback was exercised
-  rather than merely remaining in velocity control.
+  setpoints` messages, demonstrating that the then-existing timeout fallback
+  was exercised rather than merely remaining in velocity control.
 - Focused follower tests passed `38/38`; combined `suave` and
   `suave_metrics` package tests passed `114/114` (35 skipped).
 
@@ -223,3 +224,45 @@
   insufficient scrutiny of the paired outcome. No further simulations should
   be launched until the repeated adaptive-control timeouts and reduced
   inspection progress are addressed.
+
+### Controlled single-pair comparison
+
+- Ran one baseline and one adaptive trial sequentially in the same runner
+  campaign, using the same generated mission configuration, seed `100`,
+  initial pose, fixed eastward current (`0.15 m/s`, `90°`), and
+  `suave_bt_extended`. The only treatment difference was
+  `current_adaptation_enabled:=false` versus `true`. A thruster failure was
+  scheduled at 10,000 seconds (outside the 300-second mission) so it would
+  not introduce another active disturbance.
+- Both trials completed with `run_0_0.done` and `run_1_0.done`; both found the
+  pipeline. The repository sorter recovered run index `0` for each condition
+  using experiment indices `0` and `1` and their completion markers.
+- Results:
+
+  | Condition | Search time (s) | Distance inspected (m) | Pipeline found |
+  |---|---:|---:|---|
+  | Baseline | 60 | 22.616 | True |
+  | Current adaptive | 58 | 5.385 | True |
+
+- In this pair, adaptive inspected **17.231 m less** (about **76% lower**) and
+  found the pipeline 2 seconds sooner. The adaptive follower log records four
+  current-aware waypoint-control timeouts followed by position-setpoint
+  fallback. This is consistent with the earlier suspected cause, but one
+  matched pair is only a pilot result and cannot establish a general effect
+  or statistical significance.
+- Raw and sorted CSVs, logs, completion markers, and the runner configuration
+  are in `711_Results/suave_results/ocean_current_compare_20261204/`. The
+  earlier interrupted baseline attempt in that folder has no completion
+  marker and is not included in this comparison.
+
+### Removing the current-aware waypoint timeout
+
+- Removed `pipeline_current_control_timeout` and its 12-second per-waypoint
+  fallback. Current-aware velocity control now continues until the waypoint
+  is reached or the existing mission/action stop policy requests a stop.
+- Stale current measurements still trigger the existing position-setpoint
+  fallback. This change does not remove mission deadlines, action cancellation,
+  or lifecycle-deactivation handling.
+- The follower test now verifies velocity control continues beyond 12 seconds
+  until the waypoint is reached. The comparison above predates this change;
+  no post-change simulation result is established here.

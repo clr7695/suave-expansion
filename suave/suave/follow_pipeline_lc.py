@@ -108,7 +108,6 @@ class PipelineFollowerLC(Node):
         self.declare_parameter('pipeline_max_cross_track_speed', 0.3)
         self.declare_parameter('pipeline_max_deceleration', 0.2)
         self.declare_parameter('pipeline_velocity_update_rate', 2.0)
-        self.declare_parameter('pipeline_current_control_timeout', 12.0)
         self.declare_parameter('altitude_velocity_gain', 0.5)
         self.declare_parameter('max_vertical_speed', 0.2)
         self.declare_parameter('system_mode_marker', '__DEFAULT__')
@@ -264,9 +263,6 @@ class PipelineFollowerLC(Node):
         if self._controller is None:
             return None, None
 
-        control_started = time.monotonic()
-        control_timeout = self.get_parameter(
-            'pipeline_current_control_timeout').value
         try:
             while True:
                 stop_reason = should_stop()
@@ -275,14 +271,6 @@ class PipelineFollowerLC(Node):
 
                 if self._controller.is_xy_setpoint_reached(setpoint, 0.5):
                     return setpoint, None
-
-                if (
-                        control_timeout > 0.0 and
-                        time.monotonic() - control_started >= control_timeout):
-                    self.get_logger().warning(
-                        'Current-aware waypoint control timed out; falling '
-                        'back to position setpoints')
-                    return None, None
 
                 current = self._fresh_current_measurement()
                 if current is None:
