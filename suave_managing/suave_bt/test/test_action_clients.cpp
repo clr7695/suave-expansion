@@ -465,7 +465,7 @@ BT::NodeStatus run_change_mode(
   const std::string & node_name, const std::string & mode_name,
   uint8_t lifecycle_state_id, const std::string & reported_mode = "",
   bool provide_change_mode = true, double spiral_altitude = 2.0,
-  const std::string & extra_attributes = "", 
+  const std::string & extra_attributes = "",
   std::chrono::milliseconds state_transition_delay = 0ms)
 {
   static std::atomic<int> change_mode_index{0};
@@ -587,7 +587,7 @@ TEST_F(ActionClientTest, change_mode_waits_for_lifecycle_transition)
   EXPECT_EQ(
     run_change_mode(
       "f_follow_pipeline", "fd_follow_pipeline",
-      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, "", true, 2.0, 100ms),
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, "", true, 2.0, "", 100ms),
     BT::NodeStatus::SUCCESS);
 }
 
