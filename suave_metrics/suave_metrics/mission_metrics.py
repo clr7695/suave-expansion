@@ -46,6 +46,19 @@ from std_msgs.msg import Float32
 
 from std_srvs.srv import Empty
 
+# for logging
+from geometry_msgs.msg import PoseStamped
+from rclpy.qos import qos_profile_sensor_data
+from system_modes_msgs.msg import ModeEvent
+
+# system_modes systems whose requested mode is logged in the timeseries
+LOGGED_MODE_SYSTEMS = [
+    'f_maintain_motion',
+    'f_generate_search_path',
+    'f_follow_pipeline',
+    'generate_recharge_path',
+]
+
 DEFAULT_WATER_VISIBILITY_THRESHOLDS = [3.25, 2.25, 1.25]
 
 MISSION_DONE_QOS = QoSProfile(
@@ -209,6 +222,48 @@ class MissionMetrics(Node):
             callback_group=MutuallyExclusiveCallbackGroup()
         )
 
+        # logging
+        self.declare_parameter('timeseries_period', 1.0)
+        self.run_id = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+        self.timeseries_file = self.result_filename + '_timeseries'
+        self.timeseries_header = [
+            'run_id', 'mission_name', 'elapsed (s)',
+            'x', 'y', 'z', 'battery_level', 'water_visibility',
+            'spiral_altitude', 'thrusters_failing',
+        ] + [system + '_mode' for system in LOGGED_MODE_SYSTEMS]
+        self.latest_battery = None
+        self.latest_pose = None
+        self.latest_spiral_altitude = None
+        self.thrusters_failing = 0
+        self.latest_modes = {system: '' for system in LOGGED_MODE_SYSTEMS}
+
+        # mode_request_info is published by the mode manager for every
+        # accepted (non-redundant) ChangeMode request on that system
+        self.mode_subs = [
+            self.create_subscription(
+                ModeEvent,
+                '/' + system + '/mode_request_info',
+                lambda msg, system=system: self.mode_request_cb(system, msg),
+                self.qos,
+                callback_group=MutuallyExclusiveCallbackGroup()
+            )
+            for system in LOGGED_MODE_SYSTEMS
+        ]
+
+        self.local_pose_sub = self.create_subscription(
+            PoseStamped,
+            'mavros/local_position/pose',
+            self.local_pose_cb,
+            qos_profile_sensor_data,
+            callback_group=MutuallyExclusiveCallbackGroup()
+        )
+
+        self.timeseries_timer = self.create_timer(
+            self.get_parameter('timeseries_period').value,
+            self.timeseries_cb,
+            callback_group=MutuallyExclusiveCallbackGroup()
+        )
+
         self.mission_done_pub = self.create_publisher(
             Bool,
             'mission_metrics/done',
@@ -264,6 +319,14 @@ class MissionMetrics(Node):
             if diagnostic_status.message.lower() in component_messages:
                 self.check_thrusther(diagnostic_status, time)
 
+    def local_pose_cb(self, msg):
+        """Store the latest pose information for logging."""
+        self.latest_pose = msg.pose.position
+
+    def mode_request_cb(self, system, msg):
+        """Store the latest requested mode of a system for logging."""
+        self.latest_modes[system] = msg.goal_mode.label
+
     def check_altitude(self, diagnostic_status, time):
         """Detect an altitude mismatch for the measured water visibility."""
         for value in diagnostic_status.values:
@@ -313,17 +376,19 @@ class MissionMetrics(Node):
 
     def check_thrusther(self, diagnostic_status, time):
         """Record the first reported thruster failure."""
+        self.thrusters_failing = 0  # reset each timestep
         for value in diagnostic_status.values:
             if value.key.startswith('c_thruster_') and value.value == 'FALSE':
                 if self.thrusters_failed is False:
                     self.thrusters_failed = True
                     self.thrusters_failed_time = time
-                return
+                self.thrusters_failing += 1
 
     def check_battery(self, diagnostic_status, time):
         """Track transitions below and above the configured battery limit."""
         for value in diagnostic_status.values:
             if value.key == 'battery_level':
+                self.latest_battery = float(value.value)
                 battery_limit = self.get_parameter('battery_limit').value
                 if (
                     self.battery_low is False and
@@ -363,6 +428,11 @@ class MissionMetrics(Node):
     def param_change_cb(self, msg):
         """Record reaction time for a corrective search-altitude update."""
         time = self.get_clock().now()
+        if msg.node == '/f_generate_search_path_node':
+            for param in msg.changed_parameters:
+                if param.name == 'spiral_altitude':
+                    self.latest_spiral_altitude = param.value.double_value
+
         if (
             msg.node == '/f_generate_search_path_node' and
             self.wrong_altitude is True
@@ -394,8 +464,34 @@ class MissionMetrics(Node):
         self.destroy_subscription(self.pipeline_distance_inspected_sub)
         return res
 
+    def timeseries_cb(self):
+        """Add one row to the timeseries data log."""
+        if self.mission_start_time is None:
+            return
+        # calculate sim time
+        elapsed = (self.get_clock().now() - self.mission_start_time).nanoseconds * 1e-9
+        pose = self.latest_pose
+        self.save_metrics(
+            self.result_path,
+            self.timeseries_file,
+            self.timeseries_header,
+            [
+                self.run_id,
+                self.mission_name,
+                round(elapsed, 2),
+                round(pose.x, 3) if pose else '',
+                round(pose.y, 3) if pose else '',
+                round(pose.z, 3) if pose else '',
+                self.latest_battery if self.latest_battery is not None else '',
+                self.measured_wv if self.measured_wv is not None else '',
+                self.latest_spiral_altitude if self.latest_spiral_altitude is not None else '',
+                self.thrusters_failing,
+            ] + [self.latest_modes[system] for system in LOGGED_MODE_SYSTEMS]
+        )
+
     def save_mission_results(self) -> None:
         """Process mission data and save it into a .csv file."""
+        self.timeseries_timer.cancel()
         mission_time_delta = \
             self.get_clock().now() - self.mission_start_time
 

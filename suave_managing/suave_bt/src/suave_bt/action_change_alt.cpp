@@ -130,8 +130,11 @@ BT::NodeStatus ChangeAlt::tick()
     last_sent_altitude_ = new_alt;
     RCLCPP_INFO(node_->get_logger(), "Follow altitude set to %.2f", new_alt);
     return BT::NodeStatus::SUCCESS;
-
-  } else {    // if in the search mode
+  }
+  if (
+    follow_mode == "fd_spiral_high" || follow_mode == "fd_spiral_medium" ||
+    follow_mode == "fd_spiral_low")
+  {
     // set altitude by picking a spiral mode
     std::string mode;
 
@@ -149,6 +152,8 @@ BT::NodeStatus ChangeAlt::tick()
     setOutput("search_mode", mode);
     return BT::NodeStatus::SUCCESS;
   }
+
+  return BT::NodeStatus::FAILURE;
 }
 
 }  // namespace suave_bt
