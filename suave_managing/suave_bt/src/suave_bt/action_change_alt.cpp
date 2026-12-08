@@ -131,7 +131,7 @@ BT::NodeStatus ChangeAlt::tick()
     RCLCPP_INFO(node_->get_logger(), "Follow altitude set to %.2f", new_alt);
     return BT::NodeStatus::SUCCESS;
 
-  } else {    // if in the search mode
+  } else if (follow_mode == "fd_spiral_high" || follow_mode == "fd_spiral_medium" || follow_mode == "fd_spiral_low"){    // if in the search mode
     // set altitude by picking a spiral mode
     std::string mode;
 
