@@ -57,6 +57,7 @@ add_library(action_recharge_battery SHARED src/suave_bt/action_recharge_battery.
 add_library(action_recover_thrusters SHARED src/suave_bt/action_recover_thrusters.cpp)
 add_library(action_change_mode SHARED src/suave_bt/action_change_mode.cpp)
 add_library(action_change_alt SHARED src/suave_bt/action_change_alt.cpp)
+add_library(action_current_aware_path SHARED src/suave_bt/action_current_aware_path.cpp)
 
 
 
@@ -75,6 +76,7 @@ list(APPEND plugin_libs
   action_recover_thrusters
   action_change_mode
   action_change_alt
+  action_current_aware_path
 )
 
 foreach(bt_plugin ${plugin_libs})

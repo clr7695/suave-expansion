@@ -18,6 +18,7 @@ from pathlib import Path
 
 import statistics
 import sys
+import threading
 
 from diagnostic_msgs.msg import DiagnosticArray
 
@@ -626,10 +627,15 @@ class MissionMetrics(Node):
                 'service not available {}'.format(cli.srv_name))
             return None
         future = cli.call_async(request)
-        self.executor.spin_until_future_complete(future, timeout_sec=1.0)
-        if future.done() is False:
+        completed = threading.Event()
+        future.add_done_callback(lambda done_future: completed.set())
+        if not completed.wait(timeout=1.0):
             self.get_logger().error(
                 'Future not completed {}'.format(cli.srv_name))
+            return None
+        if future.exception() is not None:
+            self.get_logger().error(
+                'Service call failed {}'.format(cli.srv_name))
             return None
         return future.result()
 

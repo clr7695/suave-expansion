@@ -24,6 +24,7 @@ SuaveMission::SuaveMission(std::string none_name, const rclcpp::NodeOptions & op
 {
   this->declare_parameter("time_limit", 300);
   this->declare_parameter("use_action_server", false);
+  this->declare_parameter("current_adaptation_enabled", true);
   time_limit_ = this->get_parameter("time_limit").as_int();
   use_action_server_ = this->get_parameter("use_action_server").as_bool();
 

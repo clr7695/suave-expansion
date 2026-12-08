@@ -88,6 +88,19 @@ def test_random_seed_parameter_seeds_random_generator():
         rclpy.shutdown()
 
 
+def test_defaults_use_direct_sitl_tcp_connection():
+    rclpy.init()
+    try:
+        runner = ExperimentRunnerNode(
+            parameter_overrides=_minimal_runner_params())
+
+        assert runner.ardupilot_cmd[-1] == '--no-mavproxy'
+        assert runner.suave_simulation_cmd.endswith(
+            'fcu_url:=tcp://127.0.0.1:5760')
+    finally:
+        rclpy.shutdown()
+
+
 def test_randomize_experiments_configuration():
     rclpy.init()
     try:

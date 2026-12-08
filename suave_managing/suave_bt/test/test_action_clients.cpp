@@ -465,7 +465,8 @@ BT::NodeStatus run_change_mode(
   const std::string & node_name, const std::string & mode_name,
   uint8_t lifecycle_state_id, const std::string & reported_mode = "",
   bool provide_change_mode = true, double spiral_altitude = 2.0,
-  const std::string & extra_attributes = "")
+  const std::string & extra_attributes = "", 
+  std::chrono::milliseconds state_transition_delay = 0ms)
 {
   static std::atomic<int> change_mode_index{0};
   const auto suffix = std::to_string(change_mode_index++);
@@ -494,13 +495,15 @@ BT::NodeStatus run_change_mode(
     });
 
   rclcpp::Service<lifecycle_msgs::srv::GetState>::SharedPtr get_state_srv;
+  auto current_lifecycle_state =
+    std::make_shared<std::atomic<uint8_t>>(lifecycle_state_id);
   if (lifecycle_state_id != 0) {
     get_state_srv = server_node->create_service<lifecycle_msgs::srv::GetState>(
       node_name + "_node/get_state",
-      [lifecycle_state_id](
+      [current_lifecycle_state](
         const std::shared_ptr<lifecycle_msgs::srv::GetState::Request>,
         std::shared_ptr<lifecycle_msgs::srv::GetState::Response> response) {
-        response->current_state.id = lifecycle_state_id;
+        response->current_state.id = current_lifecycle_state->load();
       });
   }
 
@@ -538,6 +541,16 @@ BT::NodeStatus run_change_mode(
   std::thread spin_thread([&executor]() {executor.spin();});
   std::this_thread::sleep_for(200ms);
 
+  std::thread state_transition_thread;
+  if (state_transition_delay > 0ms && lifecycle_state_id != 0) {
+    current_lifecycle_state->store(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+    state_transition_thread = std::thread(
+      [current_lifecycle_state, lifecycle_state_id, state_transition_delay]() {
+        std::this_thread::sleep_for(state_transition_delay);
+        current_lifecycle_state->store(lifecycle_state_id);
+      });
+  }
+
   BT::NodeStatus status = BT::NodeStatus::IDLE;
   const auto deadline = std::chrono::steady_clock::now() + 2s;
   do {
@@ -550,6 +563,9 @@ BT::NodeStatus run_change_mode(
 
   executor.cancel();
   spin_thread.join();
+  if (state_transition_thread.joinable()) {
+    state_transition_thread.join();
+  }
   (void)change_mode_srv;
   (void)get_mode_srv;
   (void)get_state_srv;
@@ -563,6 +579,15 @@ TEST_F(ActionClientTest, change_mode_succeeds_when_part_reaches_active)
     run_change_mode(
       "f_generate_search_path", "fd_spiral_medium",
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, "fd_spiral_medium"),
+    BT::NodeStatus::SUCCESS);
+}
+
+TEST_F(ActionClientTest, change_mode_waits_for_lifecycle_transition)
+{
+  EXPECT_EQ(
+    run_change_mode(
+      "f_follow_pipeline", "fd_follow_pipeline",
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, "", true, 2.0, 100ms),
     BT::NodeStatus::SUCCESS);
 }
 
