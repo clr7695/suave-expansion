@@ -135,7 +135,7 @@ BT::NodeStatus ChangeMode::check_transition()
   }
 
   if (!wait_for_transition_) {
-    RCLCPP_INFO(
+    RCLCPP_DEBUG(
       node_->get_logger(),
       "%s: change_mode(%s) acknowledged but %s_node has not reached it yet",
       node_name_.c_str(), requested_mode_.c_str(), node_name_.c_str());

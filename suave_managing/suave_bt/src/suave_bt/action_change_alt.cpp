@@ -149,6 +149,18 @@ BT::NodeStatus ChangeAlt::tick()
       return BT::NodeStatus::FAILURE;
     }
 
+    const auto & current_search_mode =
+      previous_modes_->at("f_generate_search_path");
+    if (mode == current_search_mode) {
+      last_requested_search_mode_ = mode;
+    } else if (mode != last_requested_search_mode_) {
+      RCLCPP_INFO(
+        node_->get_logger(),
+        "Water visibility %.2f m and battery %.0f%% select %s search altitude",
+        water_visibility_, battery_level_ * 100.0f, mode.c_str());
+      last_requested_search_mode_ = mode;
+    }
+
     setOutput("search_mode", mode);
     return BT::NodeStatus::SUCCESS;
   }

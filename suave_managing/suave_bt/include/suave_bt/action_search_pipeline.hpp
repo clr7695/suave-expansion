@@ -38,9 +38,9 @@ protected:
 
   Action::Goal makeGoal() override;
   BT::NodeStatus evaluateResult(const WrappedResult & result) override;
+  void onStartRequested() override;
 
 private:
-  void onStartRequested() override;
   BT::NodeStatus onLegacyStart() override;
   BT::NodeStatus onLegacyRunning() override;
 

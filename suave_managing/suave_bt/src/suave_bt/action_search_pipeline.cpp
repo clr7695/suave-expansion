@@ -39,29 +39,36 @@ BT::NodeStatus SearchPipeline::evaluateResult(const WrappedResult & result)
     result.code == rclcpp_action::ResultCode::SUCCEEDED && result.result != nullptr &&
     result.result->pipeline_found)
   {
+    RCLCPP_INFO(node_->get_logger(), "Pipeline found; search complete");
     return BT::NodeStatus::SUCCESS;
   }
   return BT::NodeStatus::FAILURE;
 }
 
-void SearchPipeline::onStartRequested() {node_->set_search_started();}
+void SearchPipeline::onStartRequested()
+{
+  node_->set_search_started();
+  RCLCPP_INFO(node_->get_logger(), "Searching for pipeline");
+}
 
-BT::NodeStatus SearchPipeline::onLegacyStart() {return BT::NodeStatus::RUNNING;}
+BT::NodeStatus SearchPipeline::onLegacyStart()
+{
+  pipeline_detected_ = false;
+  return BT::NodeStatus::RUNNING;
+}
 
 BT::NodeStatus SearchPipeline::onLegacyRunning()
 {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   if (node_->time_limit_reached()) {
-    std::cout << "Time limit reached. Canceling action " << this->name() << std::endl;
     return BT::NodeStatus::FAILURE;
   }
 
   if (pipeline_detected_ == true) {
-    std::cout << "Async action finished: " << this->name() << std::endl;
+    RCLCPP_INFO(node_->get_logger(), "Pipeline found; search complete");
     return BT::NodeStatus::SUCCESS;
   }
-  std::cout << "Searching for pipeline! " << std::endl;
   return BT::NodeStatus::RUNNING;
 }
 }  // namespace suave_bt

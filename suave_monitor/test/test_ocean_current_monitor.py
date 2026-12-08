@@ -82,16 +82,14 @@ def test_publishes_strength_and_direction_on_construction(monitor):
     assert not node.qa_publisher_timer.is_canceled()
 
 
-def test_publishes_current_state_to_terminal(monitor, monkeypatch):
+def test_does_not_log_current_measurements(monitor, monkeypatch):
     node, _, _, _ = monitor
     logger = Mock()
     monkeypatch.setattr(node, 'get_logger', lambda: logger)
 
     node.qa_publisher_cb()
 
-    logger.info.assert_called_once_with(
-        'Ocean current: strength=1.000, speed=0.300 m/s, '
-        'direction=0.0 degrees')
+    logger.info.assert_not_called()
 
 
 def test_current_schedule_starts_at_guided(monitor):

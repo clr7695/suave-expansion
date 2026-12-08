@@ -36,9 +36,15 @@ BT::NodeStatus RechargeBattery::evaluateResult(const WrappedResult & result)
     result.code == rclcpp_action::ResultCode::SUCCEEDED && result.result != nullptr &&
     result.result->success)
   {
+    RCLCPP_INFO(node_->get_logger(), "Battery recharge complete");
     return BT::NodeStatus::SUCCESS;
   }
   return BT::NodeStatus::FAILURE;
+}
+
+void RechargeBattery::onStartRequested()
+{
+  RCLCPP_INFO(node_->get_logger(), "Battery low; starting recharge");
 }
 
 BT::NodeStatus RechargeBattery::onLegacyStart()
@@ -52,15 +58,13 @@ BT::NodeStatus RechargeBattery::onLegacyRunning()
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   if (this->node_->time_limit_reached()) {
-    std::cout << "Time limit reached. Canceling action " << this->name() << std::endl;
     return BT::NodeStatus::FAILURE;
   }
 
   if (recharged_ == true) {
-    std::cout << "Async action finished: " << this->name() << std::endl;
+    RCLCPP_INFO(node_->get_logger(), "Battery recharge complete");
     return BT::NodeStatus::SUCCESS;
   }
-  std::cout << "Recharging! " << std::endl;
   return BT::NodeStatus::RUNNING;
 }
 }  // namespace suave_bt

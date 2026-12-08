@@ -200,8 +200,7 @@ BT::NodeStatus CurrentAwarePath::tick()
   }
   RCLCPP_INFO(
     node_->get_logger(),
-    "Configured pipeline traversal using current speed %.3f m/s and bearing %.1f degrees",
-    *speed_mps, *direction);
+    "Current-aware pipeline traversal configured");
   return BT::NodeStatus::SUCCESS;
 }
 

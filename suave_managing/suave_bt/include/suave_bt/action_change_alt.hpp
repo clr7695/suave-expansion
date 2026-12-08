@@ -53,6 +53,7 @@ public:
 private:
   std::shared_ptr<suave_bt::SuaveMission> node_;
   std::shared_ptr<std::map<std::string, std::string>> previous_modes_;
+  std::string last_requested_search_mode_;
 
   float battery_level_;
   float water_visibility_;

@@ -44,27 +44,35 @@ BT::NodeStatus InspectPipeline::evaluateResult(const WrappedResult & result)
     result.code == rclcpp_action::ResultCode::SUCCEEDED && result.result != nullptr &&
     result.result->success)
   {
+    RCLCPP_INFO(node_->get_logger(), "Pipeline inspection complete");
     return BT::NodeStatus::SUCCESS;
   }
   return BT::NodeStatus::FAILURE;
 }
 
-BT::NodeStatus InspectPipeline::onLegacyStart() {return BT::NodeStatus::RUNNING;}
+void InspectPipeline::onStartRequested()
+{
+  RCLCPP_INFO(node_->get_logger(), "Pipeline found; starting inspection");
+}
+
+BT::NodeStatus InspectPipeline::onLegacyStart()
+{
+  pipeline_inspected_ = false;
+  return BT::NodeStatus::RUNNING;
+}
 
 BT::NodeStatus InspectPipeline::onLegacyRunning()
 {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   if (this->node_->time_limit_reached()) {
-    std::cout << "Time limit reached. Canceling action " << this->name() << std::endl;
     return BT::NodeStatus::FAILURE;
   }
 
   if (pipeline_inspected_ == true) {
-    std::cout << "Async action finished: " << this->name() << std::endl;
+    RCLCPP_INFO(node_->get_logger(), "Pipeline inspection complete");
     return BT::NodeStatus::SUCCESS;
   }
-  std::cout << "Inspecting pipeline! " << std::endl;
   return BT::NodeStatus::RUNNING;
 }
 }  // namespace suave_bt

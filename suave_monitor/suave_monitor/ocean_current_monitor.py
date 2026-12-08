@@ -208,11 +208,6 @@ class OceanCurrentMonitor(Node):
             self._latest_current_measurement = self._current_measurement()
         strength, speed_mps, direction = self._latest_current_measurement
 
-        self.get_logger().info(
-            'Ocean current: strength={:.3f}, speed={:.3f} m/s, '
-            'direction={:.1f} degrees'.format(
-                strength, speed_mps, direction))
-
         strength_value = KeyValue()
         strength_value.key = 'current_strength'
         strength_value.value = str(strength)
