@@ -1,0 +1,47 @@
+/mission_metrics:
+  ros__parameters:
+    result_path: ~/suave/results
+    water_visibility_threshold:
+    - 3.25
+    - 2.25
+    - 1.25
+    expected_altitude:
+    - 3.0
+    - 2.0
+    - 1.0
+    battery_limit: 0.25
+/mission_node:
+  ros__parameters:
+    time_limit: 300
+    f_generate_search_path_mode: fd_spiral_low
+    f_follow_pipeline_mode: fd_follow_pipeline
+/water_visibility_observer_node:
+  ros__parameters:
+    qa_publishing_period: 1.0
+    water_visibility_period: 80
+    water_visibility_min: 1.25
+    water_visibility_max: 3.75
+    water_visibility_sec_shift: 0.0
+/ocean_current_monitor_node:
+  ros__parameters:
+    qa_publishing_period: 1.0
+    current_vector_publishing_period: 0.1
+    current_profile_mode: constant
+    current_constant_speed_mps: 0.15
+    current_constant_direction_deg: 90.0
+    current_strength_period: 150
+    current_strength_min: 0.0
+    current_strength_max: 1.0
+    current_speed_max_mps: 0.3
+    current_strength_sec_shift: 0.0
+    current_direction_period: 150
+    current_direction_min: 0.0
+    current_direction_max: 360.0
+    current_direction_sec_shift: 0.0
+/thruster_monitor:
+  ros__parameters:
+    thruster_events:
+    - (1,failure,10000.0)
+/task_bridge:
+  ros__parameters:
+    adapt_period: 30

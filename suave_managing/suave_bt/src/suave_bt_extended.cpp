@@ -40,6 +40,9 @@
 #include "suave_bt/action_recover_thrusters.hpp"
 #include "suave_bt/action_inspect_pipeline.hpp"
 #include "suave_bt/action_change_mode.hpp"
+#include "suave_bt/action_change_alt.hpp"
+#include "suave_bt/action_current_aware_path.hpp"
+
 
 int main(int argc, char * argv[])
 {
@@ -59,6 +62,9 @@ int main(int argc, char * argv[])
   factory.registerNodeType<suave_bt::ArmThrusters>("arm_thrusters");
   factory.registerNodeType<suave_bt::SetGuidedMode>("set_guided_mode");
   factory.registerNodeType<suave_bt::ChangeMode>("change_mode");
+  factory.registerNodeType<suave_bt::ChangeAlt>("change_alt");
+  factory.registerNodeType<suave_bt::CurrentAwarePath>("current_aware_path");
+
 
   factory.registerNodeType<suave_bt::WaterVisibility>("water_visibility");
   factory.registerNodeType<suave_bt::ThrustersOk>("thrusters_ok");
@@ -70,6 +76,18 @@ int main(int argc, char * argv[])
   factory.registerSimpleCondition(
     "is_mission_aborted", [&](const auto &) {
       return node->is_mission_aborted() ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+    });
+
+  bool default_path_warning_logged = false;
+  factory.registerSimpleAction(
+    "use_default_pipeline_path", [&](const auto &) {
+      if (!default_path_warning_logged) {
+        RCLCPP_WARN(
+          node->get_logger(),
+          "Current-aware path configuration failed; continuing with the detected path");
+        default_path_warning_logged = true;
+      }
+      return BT::NodeStatus::SUCCESS;
     });
 
   std::string pkgpath = ament_index_cpp::get_package_share_directory("suave_bt");

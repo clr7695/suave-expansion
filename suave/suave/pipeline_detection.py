@@ -67,6 +67,7 @@ class PipelineDetection(Node):
             self.get_interpolated_path_cb)
 
         self.sorted_path = PoseArray()
+        self.detected_path_index = None
 
         # TODO: ROS param?
         self.camera_fov = math.pi/3
@@ -110,7 +111,16 @@ class PipelineDetection(Node):
 
     def get_interpolated_path_cb(self, req, response):
         """Populate a service response with the ordered pipeline path."""
-        response.path = self.sorted_path
+        if (
+                req.use_current_aware_path and
+                req.current_speed_mps > 0.0 and
+                self.detected_path_index is not None):
+            response.path.poses = _order_path_for_current(
+                self.interpolated_path.poses,
+                self.detected_path_index,
+                req.current_direction)
+        else:
+            response.path = self.sorted_path
         return response
 
     def compare_poses(self, bluerov_pose, pipe_pose):
@@ -130,6 +140,7 @@ class PipelineDetection(Node):
                 self.detect_pipeline_pub.publish(pipe_detected)
                 if self.first_detection:
                     self.sort_pipe_path(i)
+                    self.detected_path_index = i
                     self.first_detection = False
                     self.destroy_subscription(self.bluerov2_pose_sub)
                 return
@@ -145,6 +156,31 @@ class PipelineDetection(Node):
             self.interpolated_path.poses[index::delta])
         self.sorted_path.poses.extend(
             reversed(self.interpolated_path.poses[::delta]))
+
+
+def _order_path_for_current(path, detection_index, current_direction):
+    """Order a centerline route toward the endpoint best aligned with flow."""
+    if len(path) < 2 or not 0 <= detection_index < len(path):
+        return list(path)
+
+    angle = math.radians(current_direction % 360.0)
+    flow_x = math.sin(angle)
+    flow_y = math.cos(angle)
+    detected_pose = path[detection_index].position
+    start_pose = path[0].position
+    end_pose = path[-1].position
+
+    def alignment(endpoint):
+        delta_x = endpoint.x - detected_pose.x
+        delta_y = endpoint.y - detected_pose.y
+        distance = math.hypot(delta_x, delta_y)
+        if distance == 0.0:
+            return float('-inf')
+        return (flow_x * delta_x + flow_y * delta_y) / distance
+
+    if alignment(start_pose) > alignment(end_pose):
+        return list(reversed(path[:detection_index + 1])) + list(path[1:])
+    return list(path[detection_index:]) + list(reversed(path))
 
 
 def main(args=None):

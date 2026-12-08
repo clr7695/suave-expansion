@@ -1,0 +1,36 @@
+/suave_runner_node:
+  ros__parameters:
+    result_path: /home/kasm-user/suave_ws/src/suave/711_Results/suave_results/ocean_current_compare_20261204/single_pair
+    gui: false
+    experiment_logging: false
+    run_duration: 350
+    random_seed: 100
+    random_interval: 5
+    mission_config_pkg: suave_missions
+    mission_config_file: config/mission_config.yaml
+    water_visibility_sec_shift: 0.0
+    water_visibility_sec_shift_random_interval: [0.0, 0.0]
+    thruster_events:
+      - (1,failure,10000)
+    thruster_events_random_interval: [0.0, 0.0]
+    initial_pos_x: -17.0
+    initial_pos_y: 2.0
+    initial_pos_z: -18.5
+    initial_pos_x_random_interval: [0.0, 0.0]
+    initial_pos_y_random_interval: [0.0, 0.0]
+    initial_pos_z_random_interval: [0.0, 0.0]
+    experiments:
+      - |
+        {
+          "experiment_launch": "ros2 launch suave_bringup mission.launch.py adaptation_manager:=bt bt_executable:=suave_bt_extended current_adaptation_enabled:=false",
+          "num_runs": 1,
+          "adaptation_manager": "bt_extended_baseline",
+          "mission_name": "current_compare"
+        }
+      - |
+        {
+          "experiment_launch": "ros2 launch suave_bringup mission.launch.py adaptation_manager:=bt bt_executable:=suave_bt_extended current_adaptation_enabled:=true",
+          "num_runs": 1,
+          "adaptation_manager": "bt_extended_adaptive",
+          "mission_name": "current_compare"
+        }

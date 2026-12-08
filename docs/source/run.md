@@ -104,8 +104,8 @@ To run SUAVE with different managing subsystems, replace the `experiment_launch`
 | `run_duration` | `600` | Maximum seconds to wait for `mission_metrics/done` before timing out a run |
 | `mission_config_pkg` | `suave_missions` | ROS package containing the mission config |
 | `mission_config_file` | `config/runner_mission_config.yaml` | Path to mission config within that package |
-| `ardupilot_executable` | `sim_vehicle.py -L RATBeach -v ArduSub --model=JSON` | Command used to start ArduPilot SITL |
-| `suave_simulation` | `ros2 launch suave simulation.launch.py` | Simulation launch command |
+| `ardupilot_executable` | `sim_vehicle.py -L RATBeach -v ArduSub --model=JSON --no-mavproxy` | Command used to start ArduPilot SITL without MAVProxy |
+| `suave_simulation` | `ros2 launch suave simulation.launch.py fcu_url:=tcp://127.0.0.1:5760` | Simulation launch command; connects MAVROS directly to SITL in the same container |
 | `initial_pos_x` / `y` / `z` | `-17.0` / `2.5` / `-18.5` | AUV spawn position in the Gazebo world; Y comes from the shipped runner config |
 | `initial_pos_x_random_interval` | `[0.0, 0.0]` | Random offset range applied to X spawn position each run |
 | `initial_pos_y_random_interval` | `[-0.5, 0.5]` | Random offset range applied to Y spawn position each run |

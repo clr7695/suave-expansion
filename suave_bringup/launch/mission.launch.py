@@ -48,6 +48,8 @@ def generate_launch_description():
     reasoning_time_filename = LaunchConfiguration(
         'mc_reasoning_time_filename')
     use_action_server = LaunchConfiguration('use_action_server')
+    current_adaptation_enabled = LaunchConfiguration(
+        'current_adaptation_enabled')
     bt_executable = LaunchConfiguration('bt_executable')
     silent = LaunchConfiguration('silent')
 
@@ -94,6 +96,10 @@ def generate_launch_description():
             'use_action_server',
             default_value='false',
             description='Start BT-managed behaviors through action servers'),
+        DeclareLaunchArgument(
+            'current_adaptation_enabled',
+            default_value='true',
+            description='Enable current-aware path and speed adaptation'),
         DeclareLaunchArgument(
             'bt_executable',
             default_value='suave_bt',
@@ -177,6 +183,7 @@ def generate_launch_description():
                 'mission_config': mission_config,
                 'use_action_server': use_action_server,
                 'bt_executable': bt_executable,
+                'current_adaptation_enabled': current_adaptation_enabled,
             }.items(),
             condition=LaunchConfigurationEquals('adaptation_manager', 'bt')),
     ]

@@ -39,29 +39,18 @@
               <SequenceWithMemory>
                 <ReactiveSequence>
                   <battery_level threshold="0.25"/>
-                  <Fallback>
-                    <Sequence>
-                      <water_visibility threshold="3.25"/>
-                      <change_mode node_name="f_generate_search_path"
-                                   mode_name="fd_spiral_high"/>
-                    </Sequence>
-                    <Sequence>
-                      <water_visibility threshold="2.25"/>
-                      <change_mode node_name="f_generate_search_path"
-                                   mode_name="fd_spiral_medium"/>
-                    </Sequence>
-                    <Sequence>
-                      <water_visibility threshold="1.25"/>
-                      <change_mode node_name="f_generate_search_path"
-                                   mode_name="fd_spiral_low"/>
-                    </Sequence>
-                  </Fallback>
+                  <change_alt phase="search" search_mode="{search_mode}"/>
+                  <change_mode node_name="f_generate_search_path" mode_name="{search_mode}"/>
                   <search_pipeline/>
-                  <change_mode node_name="f_generate_search_path"
-                               mode_name="fd_unground"/>
+                  <change_mode node_name="f_generate_search_path" mode_name="fd_unground"/>
                 </ReactiveSequence>
+
                 <ReactiveSequence>
                   <battery_level threshold="0.25"/>
+                  <Fallback>
+                    <current_aware_path/>
+                    <use_default_pipeline_path/>
+                  </Fallback>
                   <change_mode node_name="f_follow_pipeline"
                                mode_name="fd_follow_pipeline"/>
                   <inspect_pipeline/>
@@ -72,6 +61,9 @@
                 </ReactiveSequence>
               </SequenceWithMemory>
               <Sequence>
+                <Inverter>
+                  <battery_level threshold="0.25"/>
+                </Inverter>
                 <change_mode node_name="f_generate_search_path"
                              mode_name="fd_unground"/>
                 <change_mode node_name="f_follow_pipeline"
@@ -101,6 +93,15 @@
                editable="true">
       <input_port name="threshold"/>
     </Condition>
+    <Action ID="current_aware_path"
+            editable="true"/>
+    <Action ID="use_default_pipeline_path"
+            editable="true"/>
+    <Action ID="change_alt"
+            editable="true">
+      <input_port name="phase"/>
+      <output_port name="search_mode"/>
+    </Action>
     <Action ID="change_mode"
             editable="true">
       <input_port name="node_name"/>

@@ -26,6 +26,8 @@ def generate_launch_description():
     mission_config = LaunchConfiguration('mission_config')
     use_action_server = LaunchConfiguration('use_action_server')
     bt_executable = LaunchConfiguration('bt_executable')
+    current_adaptation_enabled = LaunchConfiguration(
+        'current_adaptation_enabled')
 
     mission_config_arg = DeclareLaunchArgument(
         'mission_config',
@@ -42,12 +44,18 @@ def generate_launch_description():
         choices=['suave_bt', 'suave_bt_extended'],
         description='Behavior Tree executable'
     )
+    current_adaptation_enabled_arg = DeclareLaunchArgument(
+        'current_adaptation_enabled',
+        default_value='true',
+        description='Enable current-aware route and speed adaptation'
+    )
 
     suave_bt_node = Node(
         package='suave_bt',
         executable=bt_executable,
         parameters=[mission_config, {
             'use_action_server': use_action_server,
+            'current_adaptation_enabled': current_adaptation_enabled,
         }]
     )
 
@@ -55,5 +63,6 @@ def generate_launch_description():
         mission_config_arg,
         use_action_server_arg,
         bt_executable_arg,
+        current_adaptation_enabled_arg,
         suave_bt_node,
     ])

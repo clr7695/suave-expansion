@@ -1,2 +1,8 @@
+# Opt in to selecting the route's first endpoint using the current vector.
+bool use_current_aware_path
+# Current speed in meters per second; zero leaves the route unchanged.
+float64 current_speed_mps
+# Flow-toward compass bearing in degrees, clockwise from north.
+float64 current_direction
 ---
 geometry_msgs/PoseArray path
